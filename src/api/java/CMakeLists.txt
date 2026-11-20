@@ -2,14 +2,6 @@ find_package(Java REQUIRED)
 find_package(JNI REQUIRED)
 include(UseJava)
 
-# Sanity check for dirty source tree
-foreach (file_name "enumerations" "Native.cpp" "Native.java")
-  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${file_name}")
-    message(FATAL_ERROR "\"${CMAKE_CURRENT_SOURCE_DIR}/${file_name}\""
-            ${z3_polluted_tree_msg})
-  endif()
-endforeach()
-
 set(Z3_JAVA_PACKAGE_NAME "com.microsoft.z3")
 
 # Rule to generate ``Native.java`` and ``Native.cpp``
@@ -116,6 +108,8 @@ set(Z3_JAVA_JAR_SOURCE_FILES
   BoolExpr.java
   BoolSort.java
   CharSort.java
+  ComplexExpr.java
+  ComplexSort.java
   Constructor.java
   ConstructorList.java
   Context.java
@@ -146,6 +140,7 @@ set(Z3_JAVA_JAR_SOURCE_FILES
   ListSort.java
   Log.java
   Model.java
+  NativeLibraryLoader.java
   Optimize.java
   ParamDescrs.java
   Params.java
@@ -200,7 +195,11 @@ add_custom_target(build_z3_java_bindings
 # TODO: Should we set ``CMAKE_JNI_TARGET`` to ``TRUE``?
 # REMARK: removed VERSION to fix issue with using this to create installations.
 
-set(CMAKE_JAVA_COMPILE_FLAGS -source 1.8 -target 1.8)
+if (Java_VERSION VERSION_LESS "9")
+  set(CMAKE_JAVA_COMPILE_FLAGS -source 1.8 -target 1.8)
+else()
+  set(CMAKE_JAVA_COMPILE_FLAGS --release 8)
+endif()
 
 add_jar(z3JavaJar
   SOURCES ${Z3_JAVA_JAR_SOURCE_FILES_FULL_PATH}

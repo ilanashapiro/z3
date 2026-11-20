@@ -8,6 +8,9 @@ z3_add_component(tactic
     probe.cpp
     tactical.cpp
     tactic.cpp
+  REGISTRATION_HEADERS
+    probe.h
+    tactic.h
   COMPONENT_DEPENDENCIES
     ast
     model
@@ -20,6 +23,7 @@ add_subdirectory(arith)
 add_subdirectory(bv)
 add_subdirectory(core)
 add_subdirectory(fd_solver)
+add_subdirectory(ff)
 add_subdirectory(fpa)
 add_subdirectory(portfolio)
 add_subdirectory(sls)

@@ -7,6 +7,12 @@ on:
 
 timeout-minutes: 30
 
+engine:
+  id: copilot
+  model-routing:
+    goal: cost
+    mode: auto
+
 permissions:
   contents: read
   issues: read
@@ -34,7 +40,7 @@ safe-outputs:
 
 steps:
   - name: Checkout repository
-    uses: actions/checkout@v7.0.1
+    uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       fetch-depth: 0  # Fetch full history for analyzing commits
       persist-credentials: false

@@ -23,6 +23,7 @@ Notes:
 #include "util/region.h"
 #include "util/map.h"
 #include "util/rational.h"
+#include <charconv>
 
 static DECLARE_MUTEX(gparams_mux);
 
@@ -133,7 +134,8 @@ struct gparams::imp {
     param_descrs         m_param_descrs;
     smap<params_ref* >   m_module_params;
     params_ref           m_params;
-    region               m_region;
+    region               m_region;          // module names and values of set parameters; freed by reset
+    region               m_registry_region; // names of registered modules; kept by reset
     std::string          m_buffer;
 
     void check_registered() {
@@ -159,11 +161,12 @@ struct gparams::imp {
     smap<char const *> & get_module_descrs() { check_registered(); return m_module_descrs; }
     param_descrs & get_param_descrs() { check_registered(); return m_param_descrs; }
 
-    char * cpy(char const* s) {
-        char * r = new (m_region) char[strlen(s)+1];
+    static char * cpy(region & reg, char const* s) {
+        char * r = new (reg) char[strlen(s)+1];
         memcpy(r, s, strlen(s)+1);
         return r;
     }
+    char * cpy(char const* s) { return cpy(m_region, s); }
 
     bool get_module_param_descr(std::string const& m, param_descrs*& d) {
         return get_module_param_descr(m.c_str(), d);
@@ -220,7 +223,7 @@ public:
         }
         else {
             ld = alloc(lazy_param_descrs, f);
-            m_module_param_descrs.insert(cpy(module_name), ld);
+            m_module_param_descrs.insert(cpy(m_registry_region, module_name), ld);
         }
     }
 
@@ -228,7 +231,7 @@ public:
         // Don't need synchronization here, this method
         // is invoked from check_registered that is already protected.
         if (!m_module_descrs.contains(module_name)) {
-            m_module_descrs.insert(cpy(module_name), descr);
+            m_module_descrs.insert(cpy(m_registry_region, module_name), descr);
         }
     }
 
@@ -355,8 +358,16 @@ public:
             throw_unknown_parameter(_param_name, d, mod_name);
         }
         else if (k == CPK_UINT) {
-            long val = strtol(value, nullptr, 10);
-            ps.set_uint(param_name, static_cast<unsigned>(val));
+            // Parse directly as unsigned: long is only 32 bits on Windows.
+            unsigned val;
+            char const* end = value + strlen(value);
+            auto [ptr, ec] = std::from_chars(value, end, val);
+            if (ec != std::errc() || ptr != end) {
+                std::stringstream strm;
+                strm << "invalid value '" << value << "' for unsigned int parameter '" << param_name << "'";
+                throw default_exception(std::move(strm).str());
+            }
+            ps.set_uint(param_name, val);
         }
         else if (k == CPK_DOUBLE) {
             rational r(value);

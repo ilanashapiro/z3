@@ -164,7 +164,9 @@ public:
 
             expr_ref v(m.mk_fresh_const(x->get_decl()->get_name(), m.mk_bool_sort()), m);
             if (last_v) axioms.push_back(m.mk_implies(v, last_v));
-            xs.push_back(m.mk_ite(v, a.mk_int(1), a.mk_int(0)));
+            expr_ref one(a.mk_int(1), m);
+            expr_ref zero(a.mk_int(0), m);
+            xs.push_back(m.mk_ite(v, one, zero));
             m_mc->hide(v);
             last_v = v;
         }
@@ -180,6 +182,10 @@ public:
     }
 
     void operator()(goal_ref const & g, goal_ref_buffer & result) override {
+        if (g->proofs_enabled()) {
+            result.push_back(g.get());
+            return;
+        }
         m_bounds.reset();
         m_mc.reset();
         expr_ref_vector axioms(m);
@@ -265,7 +271,9 @@ public:
             return m_pb.mk_eq(sz, weights, args, w);
         }
         else {
-            return m.mk_and(mk_ge(sz, weights, args, w), mk_le(sz, weights, args, w));
+            expr_ref ge(mk_ge(sz, weights, args, w), m);
+            expr_ref le(mk_le(sz, weights, args, w), m);
+            return m.mk_and(ge, le);
         }
     }
 
@@ -392,6 +400,11 @@ public:
     void collect_param_descrs(param_descrs & r) override {
         r.insert("compile_equality", CPK_BOOL,
                  "(default:false) compile equalities into pseudo-Boolean equality");
+        // read through tactic_params in updt_params
+        r.insert("lia2card.max_range", CPK_UINT,
+                 "(default: 100) maximal range of integers to compilation into Booleans");
+        r.insert("lia2card.max_ite_nesting", CPK_UINT,
+                 "(default: 4) maximal nesting depth for ite expressions to be compiled into PB constraints");
     }
 
     void cleanup() override {

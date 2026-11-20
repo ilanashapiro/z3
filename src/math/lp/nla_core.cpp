@@ -10,6 +10,7 @@ Author:
     Nikolaj Bjorner (nbjorner)
 
 --*/
+#include <exception>
 #include "util/uint_set.h"
 #include "math/lp/nla_core.h"
 #include "math/lp/factorization_factory_imp.h"
@@ -134,6 +135,8 @@ bool core::canonize_sign(const factorization& f) const {
 }
 
 void core::add_monic(lpvar v, unsigned sz, lpvar const* vs) {
+    if (lra.dep_manager().proofs_enabled())
+        lra.dep_manager().register_monomial(v, sz, vs);
     m_add_buffer.resize(sz);
     for (unsigned i = 0; i < sz; ++i) {
         m_add_buffer[i] = vs[i];
@@ -628,11 +631,12 @@ lemma_builder& lemma_builder::operator|=(ineq const& ineq) {
 }
     
 
-lemma_builder::~lemma_builder() {
+lemma_builder::~lemma_builder() noexcept(false) {
     static int i = 0;
     (void)i;
     (void)name;
-    // code for checking lemma can be added here
+    if (std::uncaught_exceptions() == 0 && c.lra.dep_manager().proofs_enabled() && !current().nlsat_assumed())
+        current().set_certificate(lemma_certificate::capture(c.lra, current()));
     if (current().is_conflict()) {
         c.m_conflicts++;
     }
@@ -890,9 +894,13 @@ void core::add_bounds() {
 lbool core::check_transcendentals_and_finish() {
     if (m_transcendentals.empty())
         return l_true;
+    unsigned num_failures = m_transcendentals.num_failures();
     m_transcendentals.check();
     if (!m_lemmas.empty() || !m_literals.empty())
         return l_false;
+    // A delta-check failure on the current assignment must be settled by
+    // nlsat; it cannot be deferred by the backoff and reported as l_true.
+    bool failed_now = m_transcendentals.num_failures() > num_failures;
     // The delta-check alone can nudge the LP assignment indefinitely
     // without ever producing a certificate. Each failed delta-check
     // bumps the affected application's accumulated Taylor degree
@@ -906,7 +914,13 @@ lbool core::check_transcendentals_and_finish() {
     // is applied here (rather than inside nra_solver itself) so it
     // does not affect nra_solver's other, already-tuned call sites
     // for problems that do have monomials to refine.
-    if (should_run_bounded_nlsat() && m_transcendentals.has_observed_failure()) {
+    bool run_nlsat = should_run_bounded_nlsat() && m_transcendentals.has_observed_failure();
+    if (failed_now && !run_nlsat) {
+        if (!params().arith_nl_nra())
+            return l_undef;
+        run_nlsat = true;
+    }
+    if (run_nlsat) {
         lbool ret = bounded_nlsat();
         if (ret == l_false)
             return l_false;
@@ -920,6 +934,7 @@ lbool core::check_transcendentals_and_finish() {
             // flag so the rest of the solver keeps reading the
             // ordinary LP assignment.
             set_use_nra_model(false);
+            return l_undef;
         }
         else {
             // bounded_nlsat gave up (resource limit) rather than
@@ -979,6 +994,10 @@ lbool core::check(unsigned level) {
     bool run_grobner = need_run_grobner();
     bool run_horner = need_run_horner();
     bool run_bounds = params().arith_nl_branching();
+    // Model-based basic lemmas are effective on small systems, but their
+    // factorization lemmas can overwhelm branching on larger systems.
+    constexpr unsigned delayed_branch_monomial_limit = 8;
+    bool delay_bounds = run_bounds && m_emons.number_of_monics() <= delayed_branch_monomial_limit;
 
     auto no_effect = [&]() { return ret == l_undef && !done() && !m_nla_satisfied && m_lemmas.empty() && m_literals.empty() && !m_check_feasible; };
     
@@ -990,7 +1009,7 @@ lbool core::check(unsigned level) {
 
     // Squeeze monomial bounds eagerly while it helps, otherwise on the horner
     // cadence; disable after too many fruitless calls.
-    bool squeeze_cadence = lp_settings().stats().m_nla_calls % params().arith_nl_horner_frequency() == 0;
+    bool squeeze_cadence = lp_settings().stats().m_nla_calls % horner_frequency() == 0;
     if (no_effect() && m_squeeze_schedule.enabled() && (run_horner || run_grobner) && (m_squeeze_schedule.eager() || squeeze_cadence)) {
         m_squeeze_schedule.on_squeeze(m_monomial_bounds.optimize_nl_bounds());
         if (m_to_refine.empty())
@@ -1002,11 +1021,19 @@ lbool core::check(unsigned level) {
         std::function<void(void)> check2 = [&]() { if (no_effect() && run_grobner) m_grobner(); };
         std::function<void(void)> check3 = [&]() { if (no_effect() && run_bounds) add_bounds(); };
 
-        std::pair<unsigned, std::function<void(void)>> checks[] =
-            { {1, check1},
-              {1, check2},
-              {1, check3} };
-        check_weighted(3, checks);
+        if (delay_bounds) {
+            std::pair<unsigned, std::function<void(void)>> checks[] =
+                { {1, check1},
+                  {1, check2} };
+            check_weighted(2, checks);
+        }
+        else {
+            std::pair<unsigned, std::function<void(void)>> checks[] =
+                { {1, check1},
+                  {1, check2},
+                  {1, check3} };
+            check_weighted(3, checks);
+        }
 
         if (lp_settings().get_cancel_flag())
             return l_undef;
@@ -1035,7 +1062,13 @@ lbool core::check(unsigned level) {
     if (no_effect()) 
         m_basics.basic_lemma(true); 
 
-    if (no_effect()) 
+    if (no_effect() && delay_bounds)
+        m_basics.basic_lemma(false);
+
+    if (no_effect() && delay_bounds)
+        add_bounds();
+
+    if (no_effect() && !delay_bounds)
         m_basics.basic_lemma(false);
 
     if (no_effect()) 
@@ -1070,7 +1103,7 @@ lbool core::check(unsigned level) {
         ret = m_nra.check();
         lp_settings().stats().m_nra_calls++;
     }
-    
+
     if (ret == l_undef && !no_effect() && m_reslim.inc()) 
         ret = l_false;
 

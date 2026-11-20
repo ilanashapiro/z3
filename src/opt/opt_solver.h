@@ -20,7 +20,7 @@ Notes:
 --*/
 #pragma once
 
-#include "opt/opt_value.h"
+#include "opt/opt_search.h"
 #include "ast/ast.h"
 #include "util/params.h"
 #include "solver/solver_na2as.h"
@@ -84,8 +84,6 @@ namespace opt {
         model_ref           m_model;
         svector<smt::theory_var>  m_objective_vars;
         vector<inf_eps>     m_objective_values;
-        inf_eps             m_last_hint;          // hint from the last maximize_objective call
-        lbool               m_last_hint_status = l_undef; // l_true: validated, l_false: refuted, l_undef: not decided
         sref_vector<model>  m_objective_models;
         expr_ref_vector     m_objective_terms;
         bool                m_dump_benchmarks;
@@ -93,6 +91,9 @@ namespace opt {
         statistics          m_stats;
         bool                m_first;
         bool                m_was_unknown;
+        unsigned            m_dual_bound_rlimit;
+        unsigned            m_dual_bound_checks = 0;
+        unsigned            m_dual_bound_refutations = 0;
     public:
         opt_solver(ast_manager & m, params_ref const & p, generic_model_converter& fm);
 
@@ -175,17 +176,11 @@ namespace opt {
 
         smt::theory_var add_objective(app* term);
         void reset_objectives();
-        bool maximize_objective(unsigned i, expr_ref& blocker);
+        maximize_result maximize_objective(unsigned i, expr_ref& blocker, bool dual_bounds = false, bool probe_bound = true);
         bool maximize_objectives1(expr_ref_vector& blockers);
         bool maximize_objective_isolated(unsigned i, model_ref& baseline_model, expr_ref& blocker);
         void update_from_baseline_model(unsigned i, model_ref& baseline_model, expr_ref& blocker);
         inf_eps const & saved_objective_value(unsigned obj_index);
-        // The optimization hint of the last maximize_objective call and what
-        // check_bound established about it: l_true - a model attains it;
-        // l_false - no model satisfies obj >= hint, so it is a sound upper
-        // bound on the objective; l_undef - not decided (or no check made).
-        inf_eps const & last_hint() const { return m_last_hint; }
-        lbool last_hint_status() const { return m_last_hint_status; }
         inf_eps current_objective_value(unsigned obj_index);
         model* get_model_idx(unsigned obj_index) { return m_objective_models[obj_index]; }
 
@@ -208,6 +203,7 @@ namespace opt {
                                symbol const& logic = symbol::null, char const * status = "unknown", char const * attributes = "");
 
     private:
+        lbool check_upper_bound(unsigned i, rational const& value);
         lbool bound_value(unsigned i, inf_eps& val);
         void set_model(unsigned i);
         lbool adjust_result(lbool r);

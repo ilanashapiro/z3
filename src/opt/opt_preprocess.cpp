@@ -33,6 +33,7 @@ Notes:
 
 #include "opt/opt_preprocess.h"
 #include "util/max_cliques.h"
+#include <tuple>
 
 namespace opt {
 
@@ -137,14 +138,17 @@ namespace opt {
 
     obj_map<expr, rational> preprocess::dualize(obj_map<expr, rational> const& soft, expr_ref_vector& fmls) {
         obj_map<expr, rational> new_soft;
+        fmls.reset();
         for (auto const& [k, v] : soft) {
             expr* nk = mk_not(m, k);
             m_trail.push_back(nk);
-            new_soft.insert(nk, v);
+            if (new_soft.contains(nk))
+                new_soft[nk] += v;
+            else {
+                new_soft.insert(nk, v);
+                fmls.push_back(nk);
+            }
         }
-        unsigned i = 0;
-        for (expr* f : fmls)
-            fmls[i++] = mk_not(m, f);
 
         return new_soft;
     }
@@ -187,7 +191,8 @@ namespace opt {
         obj_map<expr, rational> const& m_soft;
         maxsmt_compare_soft(obj_map<expr, rational> const& soft): m_soft(soft) {}
         bool operator()(expr* a, expr* b) const {
-            return m_soft.find(a) > m_soft.find(b);
+            return std::tuple<rational const&, unsigned>{m_soft.find(a), a->get_id()} >
+                   std::tuple<rational const&, unsigned>{m_soft.find(b), b->get_id()};
         }
     };
 

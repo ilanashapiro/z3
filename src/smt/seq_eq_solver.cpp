@@ -27,9 +27,25 @@ Author:
 using namespace smt;
 
 
+bool theory_seq::can_reduce_eqs() {
+    if (!m.inc()) {
+        m_new_solution = true;
+        return false;
+    }
+    if (m.limit().suspended()) {
+        // Bound normalization as well as reductions while cancellation is suspended.
+        if (m_num_eager_eq_steps >= 1024) {
+            m_new_solution = true;
+            return false;
+        }
+        ++m_num_eager_eq_steps;
+    }
+    return true;
+}
+
 bool theory_seq::solve_eqs(unsigned i) {
     bool change = false;
-    for (; !ctx.inconsistent() && i < m_eqs.size(); ++i) {
+    for (; !ctx.inconsistent() && i < m_eqs.size() && can_reduce_eqs(); ++i) {
         if (solve_eq(i)) {
             m_eqs.erase_and_swap(i--);
             ++m_stats.m_num_reductions;
@@ -37,6 +53,8 @@ bool theory_seq::solve_eqs(unsigned i) {
         }
         TRACE(seq_verbose, display_equations(tout););
     }
+    if (!ctx.inconsistent() && i < m_eqs.size())
+        m_new_solution = true;
     return change || m_new_propagation || ctx.inconsistent();
 }
 
@@ -1007,25 +1025,24 @@ bool theory_seq::propagate_length_coherence(expr* e) {
     }
     expr_ref len_e = mk_len(e);
     if (upper_bound(len_e, hi)) {
-        // len(e) <= hi => len(tail) <= hi - lo
+        // lo <= len(e) <= hi => len(seq) <= hi - lo
         expr_ref high1(m_autil.mk_le(len_e, m_autil.mk_numeral(hi, true)), m);
         if (hi == lo) {
             auto p0 = ~mk_literal(high1);
-            add_axiom(p0, mk_seq_eq(seq, emp));
+            add_axiom(~low, p0, mk_seq_eq(seq, emp));
             added = true;
         }
         else {
             expr_ref high2(m_autil.mk_le(mk_len(seq), m_autil.mk_numeral(hi-lo, true)), m);
             literal h2 = mk_literal(high2);
             if (ctx.get_assignment(h2) != l_true) {
-                add_axiom(~mk_literal(high1), h2);
+                add_axiom(~low, ~mk_literal(high1), h2);
                 added = true;
             }
         }
     }
     else {
-        assume_equality(seq, emp);
-        added = true;
+        added |= assume_equality(seq, emp);
     }
     return added;
 }
@@ -1181,7 +1198,7 @@ struct remove_obj_pair_map : public trail {
 /**
    nth(x,idx) = rhs => 
    x = pre(x, idx) ++ unit(rhs) ++ post(x, idx + 1)
-   NB: need 0 <= idx < len(rhs)   
+   NB: requires 0 <= idx < len(x).
 */
 bool theory_seq::solve_nth_eq(expr_ref_vector const& ls, expr_ref_vector const& rs, dependency* deps) {
     expr* s = nullptr, *idx = nullptr;
@@ -1193,6 +1210,17 @@ bool theory_seq::solve_nth_eq(expr_ref_vector const& ls, expr_ref_vector const& 
         // Decomposing s can recreate this equation without solving the element.
         if (is_explicit_word)
             return add_solution(ls[0], rhs, deps);
+
+        expr_ref len_s = mk_len(s);
+        literal idx_ge_0 = mk_literal(m_autil.mk_ge(idx, m_autil.mk_int(0)));
+        literal idx_lt_len = ~mk_literal(m_autil.mk_le(len_s, idx));
+        if (ctx.get_assignment(idx_ge_0) != l_true ||
+            ctx.get_assignment(idx_lt_len) != l_true)
+            return add_solution(ls[0], rhs, deps);
+        if (idx_ge_0 != true_literal)
+            deps = m_dm.mk_join(deps, m_dm.mk_leaf(assumption(idx_ge_0)));
+        deps = m_dm.mk_join(deps, m_dm.mk_leaf(assumption(idx_lt_len)));
+
         rational r;
         bool idx_is_zero = m_autil.is_numeral(idx, r) && r.is_zero();
         expr_ref_vector ls1(m), rs1(m); 

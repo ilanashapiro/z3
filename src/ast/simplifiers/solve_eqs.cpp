@@ -52,9 +52,15 @@ Outline of a presumably better scheme:
 namespace euf {
 
     void solve_eqs::get_eqs(dep_eq_vector& eqs) {
-        for (extract_eq* ex : m_extract_plugins)
-            for (unsigned i : indices())
+        for (extract_eq* ex : m_extract_plugins) {
+            if (proofs_enabled() && !ex->supports_proofs())
+                continue;
+            for (unsigned i : indices()) {
+                if (proofs_enabled() && !m_fmls[i].pr())
+                    throw default_exception("solve-eqs requires proofs for its input formulas");
                 ex->get_eqs(m_fmls[i], eqs);
+            }
+        }
     }
 
     // initialize graph that maps variable ids to next ids
@@ -63,10 +69,10 @@ namespace euf {
         m_id2var.reset();
         m_next.reset();
         unsigned sz = 0;
-        for (auto const& [orig, v, t, d] : eqs)
+        for (auto const& [orig, v, t, d, p] : eqs)
             sz = std::max(sz, v->get_id());
         m_var2id.resize(sz + 1, UINT_MAX);
-        for (auto const& [orig, v, t, d] : eqs) {
+        for (auto const& [orig, v, t, d, p] : eqs) {
             if (is_var(v) || !can_be_var(v))
                 continue;
             m_var2id[v->get_id()] = m_id2var.size();
@@ -88,7 +94,7 @@ namespace euf {
         m_id2level.reset();
         m_id2level.resize(m_id2var.size(), UINT_MAX);
         m_subst_ids.reset();
-        m_subst = alloc(expr_substitution, m, true, false);        
+        m_subst = alloc(expr_substitution, m, true, proofs_enabled());
 
         auto is_explored = [&](unsigned id) {
             return m_id2level[id] != UINT_MAX;
@@ -115,7 +121,7 @@ namespace euf {
                 m_id2level[j] = curr_level++;
 
                 for (auto const& eq : m_next[j]) {
-                    auto const& [orig, v, t, d] = eq;
+                    auto const& [orig, v, t, d, p] = eq;
                     SASSERT(j == var2id(v));
                     if (m_fmls.frozen(v))
                         continue;
@@ -177,7 +183,7 @@ namespace euf {
     void solve_eqs::normalize() {
         if (m_subst_ids.empty())
             return;
-        scoped_ptr<expr_replacer> rp = mk_default_expr_replacer(m, false);
+        scoped_ptr<expr_replacer> rp = mk_default_expr_replacer(m, proofs_enabled());
         rp->set_substitution(m_subst.get());
 
         std::sort(m_subst_ids.begin(), m_subst_ids.end(), [&](unsigned u, unsigned v) { return m_id2level[u] > m_id2level[v]; });
@@ -185,13 +191,16 @@ namespace euf {
         for (unsigned id : m_subst_ids) {
             if (!m.inc())
                 return;
-            auto const& [orig, v, def, dep] = m_next[id][0];
-            auto [new_def, new_dep] = rp->replace_with_dep(def);
+            auto const& [orig, v, def, dep, pr] = m_next[id][0];
+            expr_ref new_def(m);
+            expr_dependency_ref new_dep(m);
+            proof_ref subst_pr(m);
+            (*rp)(def, new_def, subst_pr, new_dep);
             m_stats.m_num_steps += rp->get_num_steps() + 1;
             ++m_stats.m_num_elim_vars;
             new_dep = m.mk_join(dep, new_dep);
             IF_VERBOSE(11, verbose_stream() << mk_bounded_pp(v, m) << " -> " << mk_bounded_pp(new_def, m) << "\n");
-            m_subst->insert(v, new_def, new_dep);
+            m_subst->insert(v, new_def, tr(pr, subst_pr), new_dep);
             SASSERT(can_be_var(v));
             // we updated the substitution, but we don't need to reset rp
             // because all cached values there do not depend on v.
@@ -214,19 +223,21 @@ namespace euf {
         if (m_subst_ids.empty())
             return;
         
-        scoped_ptr<expr_replacer> rp = mk_default_expr_replacer(m, false);
+        scoped_ptr<expr_replacer> rp = mk_default_expr_replacer(m, proofs_enabled());
         rp->set_substitution(m_subst.get());
 
         for (unsigned i : indices()) {
             auto [f, p, d] = m_fmls[i]();
-            auto [new_f, new_dep] = rp->replace_with_dep(f);
-            proof_ref new_pr(m);
-            expr_ref tmp(m);
+            expr_ref new_f(m), tmp(m);
+            expr_dependency_ref new_dep(m);
+            proof_ref subst_pr(m), new_pr(m);
+            (*rp)(f, new_f, subst_pr, new_dep);
             m_rewriter(new_f, tmp, new_pr);
             if (tmp == f)
                 continue;
             new_dep = m.mk_join(d, new_dep);
             old_fmls.push_back(m_fmls[i]);
+            new_pr = tr(subst_pr, new_pr);
             m_fmls.update(i, dependent_expr(m, tmp, mp(p, new_pr), new_dep));
         }
     }
@@ -239,7 +250,8 @@ namespace euf {
         m_fmls.freeze_suffix();
 
         for (extract_eq* ex : m_extract_plugins)
-            ex->pre_process(m_fmls);
+            if (!proofs_enabled() || ex->supports_proofs())
+                ex->pre_process(m_fmls);
 
         unsigned count = 0;
         vector<dependent_expr> old_fmls;
@@ -250,6 +262,7 @@ namespace euf {
             m_subst_ids.reset();
             eqs.reset();
             filter_unsafe_vars();
+            collect_num_occs();
             get_eqs(eqs);
             extract_dep_graph(eqs);
             extract_subst();
@@ -263,11 +276,12 @@ namespace euf {
         if (!m.inc())
             return;
 
-        if (m_config.m_context_solve) {            
+        if (m_config.m_context_solve && !proofs_enabled()) {
             old_fmls.reset();
             m_subst_ids.reset();
             eqs.reset();
             filter_unsafe_vars();
+            collect_num_occs();
             solve_context_eqs context_solve(*this);
             context_solve.collect_nested_equalities(eqs);
             extract_dep_graph(eqs);
@@ -336,9 +350,12 @@ namespace euf {
     void solve_eqs::filter_unsafe_vars() {
         m_unsafe_vars.reset();
         recfun::util rec(m);
-        for (func_decl* f : rec.get_rec_funs())
-            for (expr* term : subterms::all(expr_ref(rec.get_def(f).get_rhs(), m)))
-                m_unsafe_vars.mark(term);
+        for (func_decl* f : rec.get_rec_funs()) {
+            auto const& d = rec.get_def(f);
+            if (!d.is_macro() && d.get_rhs())
+                for (expr* term : subterms::all(expr_ref(d.get_rhs(), m)))
+                    m_unsafe_vars.mark(term);
+        }
     }
 
     solve_eqs::solve_eqs(ast_manager& m, dependent_expr_state& fmls) : 
@@ -366,6 +383,11 @@ namespace euf {
         r.insert("ite_solver", CPK_BOOL, "use if-then-else solver.", "true");
         r.insert("context_solve", CPK_BOOL, "solve equalities under disjunctions.", "false");
         r.insert("eliminate_mod", CPK_BOOL, "eliminate modulus from equations", "true");
+        // the keys of the tactic module this simplifier reads (updt_params, extract_eqs)
+        r.insert("solve_eqs.max_occs", CPK_UINT, "maximum number of occurrences for considering a variable for gaussian eliminations.", "4294967295", "tactic");
+        r.insert("solve_eqs.context_solve", CPK_BOOL, "solve equalities within disjunctions.", "true", "tactic");
+        r.insert("solve_eqs.theory_solver", CPK_BOOL, "use theory solvers.", "true", "tactic");
+        r.insert("solve_eqs.ite_solver", CPK_BOOL, "use if-then-else solvers.", "true", "tactic");
     }
 
     void solve_eqs::collect_statistics(statistics& st) const {

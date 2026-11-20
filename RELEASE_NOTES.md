@@ -1,7 +1,706 @@
 RELEASE NOTES
 
+Version 5.4.2
+==============
+
+- Revert general quantifier-polarity handling during SMT internalization
+  introduced in 5.4.0. Handle both polarities specifically for generated
+  universal quantifiers from array/lambda equality rewrites, using fresh
+  Skolem witnesses for their negative occurrences. Distinguish quantifiers
+  with different Skolem IDs during hash-consing.
+  https://github.com/Z3Prover/z3/pull/11638, https://github.com/Z3Prover/z3/pull/11644
+- Preserve the equality-propagation justification when merging a newly
+  internalized equality atom with true.
+  https://github.com/Z3Prover/z3/pull/11658
+- Store theory variable IDs as full-width integers instead of signed
+  24-bit fields, preventing truncation and crashes at 8,388,608 variables.
+  https://github.com/Z3Prover/z3/pull/11655
+- Handle canceled or unsuccessful model searches in Spacer's global
+  subsumption without dereferencing a missing model.
+  https://github.com/Z3Prover/z3/pull/11635
+- Restore tactic, probe, and simplifier registration in CMake static
+  builds through a generated source file, with explicit build dependencies
+  for Windows and other parallel builds.
+  https://github.com/Z3Prover/z3/pull/11660
+- Extend Lean proof reconstruction for integer difference logic and
+  linear Real arithmetic, including the plan-21, DTP, and tta_startup
+  benchmark examples. Keep ITEs folded in EUF and array lemmas to reduce
+  reconstruction cost.
+  https://github.com/Z3Prover/z3/pull/11661
+- Address narrowing-conversion, signedness, and ignored-result build
+  warnings in solver code, examples, and tests.
+  https://github.com/Z3Prover/z3/pull/11666
+
+Version 5.4.1
+==============
+
+- Extend F*/Pulse typed proof replay with guarded integer and Real
+  product-equality clauses.
+  https://github.com/Z3Prover/z3/pull/11629
+- Make native checker regression expectations independent of proof-search
+  choices and generated Skolem numbering, while retaining checks for
+  pending proof obligations.
+  https://github.com/Z3Prover/z3/commit/16291f1c56342c84698e4d6d6042cd8fb339070d
+
+Version 5.4.0
+==============
+
+- **Integer exponentiation and API compatibility:** add SMT-LIB
+  `(** Int Int)` with an Int result. `Z3_mk_power` and Python `**` now use
+  integer exponentiation when both operands are Int, instead of returning
+  a Real expression. Negative integer exponents yield zero except for
+  bases 1 and -1; coerce an operand to Real for reciprocal semantics.
+  Exponent zero yields one, including `(** 0 0)`.
+  https://github.com/Z3Prover/z3/pull/11211
+- **Total Real exponentiation:** specify powers of zero and negative
+  bases, preserve odd rational roots and reciprocals, and align rewriting,
+  arithmetic refinement, purification, and exact model evaluation.
+  Exponent zero always yields one; zero to a nonzero exponent is zero.
+  Negative bases have their usual value for reduced rational exponents
+  with odd denominators, and yield zero for other Real exponents.
+  Add F* mathematical specifications and proofs for these semantics.
+  General transcendental solving remains incomplete.
+  https://github.com/Z3Prover/z3/pull/11211
+- Stop model-evaluation loops involving symbolic division, modulo, and
+  remainder inside ITEs and quantifiers. Leave symbolic arithmetic
+  residual instead of repeatedly introducing zero-divisor guards;
+  preserve concrete zero-divisor model lookup and ordinary nonzero
+  evaluation without overriding Boolean rewrite statuses.
+  https://github.com/Z3Prover/z3/pull/11620
+- Correct comparisons of distinct algebraic roots whose isolating
+  intervals overlap, and retain the strongest lower bound when
+  simplifying arithmetic conjunctions.
+  https://github.com/Z3Prover/z3/pull/11599, https://github.com/Z3Prover/z3/pull/11604
+- Return Pareto points on continuous Real arithmetic fronts instead of
+  indefinitely climbing through dominating models. Support both the
+  nonlinear-real and general SMT optimization paths, including problems
+  with uninterpreted functions, integer terms, and assumptions.
+  https://github.com/Z3Prover/z3/pull/11470, https://github.com/Z3Prover/z3/pull/11477
+- Eliminate supported linear Int/Real quantifiers in hard constraints
+  before optimization. Compare the `qe` and `qe_rec` results with an SMT
+  equivalence check; retain the original constraint on disagreement,
+  failure, or resource exhaustion.
+  https://github.com/Z3Prover/z3/pull/11475
+- Certify unbounded integer and mixed arithmetic objectives along
+  polynomial curves, with unit-direction fallbacks and the
+  `opt.optsmt_unbounded_curve` switch. Share resource budgets with
+  projection checks and preserve cancellation.
+  https://github.com/Z3Prover/z3/pull/11452
+- Correctly commit relaxation-seeded optima in `pd-maxres`, preserving
+  earlier objectives during lexicographic optimization. Avoid null-model
+  dereferences when extracting correction sets, and retain base-model
+  labels in arithmetic optimization.
+  https://github.com/Z3Prover/z3/pull/11469, https://github.com/Z3Prover/z3/pull/11468,
+  https://github.com/Z3Prover/z3/pull/11372
+- Accumulate colliding soft-constraint weights during MaxSMT dualization.
+  Correct bounds, threshold encodings, and model reconstruction when
+  optimizing sums of zero/one ITEs.
+  https://github.com/Z3Prover/z3/pull/11561, https://github.com/Z3Prover/z3/pull/11585
+- **FiniteSet simplification:** integrate local bounded-filter rewrites
+  into ordinary simplification and SMT solving. Handle unused binders,
+  fixed points, independent guards, and minima/maxima over the same finite
+  domain with capture-safe substitution. Propagate existing memberships
+  through newly registered set operations.
+  https://github.com/Z3Prover/z3/pull/11456, https://github.com/Z3Prover/z3/pull/11511
+- Bound finite-set cardinality by the exact size of the element domain
+  when available, rejecting oversized Boolean, bit-vector, enumeration,
+  and nested finite-set cardinalities.
+  https://github.com/Z3Prover/z3/pull/11455
+- Defer array lambda-default axioms to final checking, skipping irrelevant
+  lambdas and avoiding unnecessary defaults for singleton lambda classes
+  used only by pointwise non-array consumers.
+  https://github.com/Z3Prover/z3/pull/11463
+- Respect quantifier polarity during SMT internalization, including
+  existential and negative universal occurrences (reverted in 5.4.2;
+  see the generated-quantifier replacement above).
+  https://github.com/Z3Prover/z3/pull/11562
+- Re-bind residual and projected variables in quantifier-elimination
+  results instead of exposing fresh free constants.
+  https://github.com/Z3Prover/z3/pull/11559
+- Skip `eq2bv` when recursive definitions are registered. Guard oversized
+  cardinality thresholds in `lia2card` instead of converting them to
+  out-of-range cardinality parameters.
+  https://github.com/Z3Prover/z3/pull/11622, https://github.com/Z3Prover/z3/pull/11586
+- Enable all disabled recursive-function guards named by an unsat core
+  in each re-search round, reducing repeated solver restarts while
+  preserving breadth-first unfolding.
+  https://github.com/Z3Prover/z3/pull/11523
+- Prefer non-recursive constructors when deciding existing recognizers
+  of recursive datatypes. Restrict fresh-value enumeration during model
+  construction to the requested sort's recursive dependency group,
+  avoiding irrelevant datatype expansion and excessive memory use.
+  https://github.com/Z3Prover/z3/pull/11461, https://github.com/Z3Prover/z3/pull/11489
+- Detect recursive datatype cycles through nested arrays, sequences, and
+  finite sets, retaining the membership and equality dependencies needed
+  to explain conflicts. Fix iterator invalidation during datatype subterm
+  propagation.
+  https://github.com/Z3Prover/z3/pull/11597, https://github.com/Z3Prover/z3/pull/11598
+- Decompose sequence `nth` equations only when the index is known to be
+  in bounds, and preserve length constraints on nested sequence elements
+  during model construction.
+  https://github.com/Z3Prover/z3/pull/11549, https://github.com/Z3Prover/z3/pull/11550
+- Add opt-in relevant-first activity-based case splitting through
+  `smt.case_split_relevant_first=true` (default: `false`).
+  Fix stale delayed-heap variables causing crashes with `smt.case_split=4`
+  across search rounds.
+  https://github.com/Z3Prover/z3/commit/06093c136,
+  https://github.com/Z3Prover/z3/pull/11460
+- Extend the existing `is-qffp` and `is-qffpbv` probes to enumeration
+  expressions. Insert `dt2bv` before Ackermannization in the shared
+  floating-point preamble, retaining the SMT fallback for unsupported uses.
+  https://github.com/Z3Prover/z3/pull/11506
+- Correct FMA significand extraction for small floating-point formats,
+  including `FP(2,3)`, preserving sticky bits and exact results.
+  https://github.com/Z3Prover/z3/pull/11488
+- Keep assumptions contradicted at level zero in SAT unsat cores.
+  Clear popped variable expressions and cached assertions in the
+  incremental SAT solver so reused variable indices do not expose stale
+  formulas.
+  https://github.com/Z3Prover/z3/pull/11474, https://github.com/Z3Prover/z3/pull/11481
+- Guard Spacer concretization against null models, preserve query-root
+  lifetime across repeated fixedpoint queries, and correct Debug
+  proof-mode setup and invalid clause-shape assertions for normalized
+  datatype lemmas. Fix QBMC proof reconstruction for recursive rules,
+  including trace-level bindings, facts, and hyper-resolution positions.
+  https://github.com/Z3Prover/z3/pull/11487, https://github.com/Z3Prover/z3/pull/11540,
+  https://github.com/Z3Prover/z3/pull/11605, https://github.com/Z3Prover/z3/commit/70af3813f
+- **Proof-mode pipelines:** skip selected unsupported formula
+  transformations at their own tactic or simplifier stage, allowing
+  proof-capable stages to continue. Preserve existing explicit proof-mode
+  rejections and keep SLS available. Reject custom simplifiers that omit
+  required proofs or provide proofs of different assertions.
+  https://github.com/Z3Prover/z3/pull/11547, https://github.com/Z3Prover/z3/pull/11533
+- Preserve proof-converter scope and composition across case splits,
+  retain existential quantifier rewrite certificates, and construct scoped
+  non-ground demodulator instantiations under quantifiers.
+  https://github.com/Z3Prover/z3/pull/11528, https://github.com/Z3Prover/z3/pull/11530,
+  https://github.com/Z3Prover/z3/pull/11531
+- Preserve integer modulo's unspecified zero-divisor completion in
+  `bit2int`; lower to bit-vector remainder only for known nonzero numeral
+  divisors. Correct rewrite-proof ownership and pseudo-Boolean proof
+  lemmas whose missing premises made them invalid.
+  https://github.com/Z3Prover/z3/pull/11529, https://github.com/Z3Prover/z3/pull/11539
+- Extend F*/Pulse checking with typed integer and Real arithmetic,
+  supplied Farkas certificates, integer equality/order consequences,
+  term-ITE and Boolean definition axioms, and sort-generic ITE rewrites.
+  Add sorted constant folding and an inhabited typed-root model for the
+  document-proof prototype.
+  https://github.com/Z3Prover/z3/pull/11462, https://github.com/Z3Prover/z3/pull/11495,
+  https://github.com/Z3Prover/z3/pull/11497, https://github.com/Z3Prover/z3/pull/11498,
+  https://github.com/Z3Prover/z3/pull/11537, https://github.com/Z3Prover/z3/pull/11554
+- Extend typed F* replay with guarded nonzero-divisor integer division
+  and modulo, Real equality/order certificates, integer factor
+  permutations, and selected scoped quantifier rewrites. Add bounded
+  linear consequences and product-sign/equality reconstruction for Int
+  and Real arithmetic; synthesized coefficients remain untrusted and
+  are checked by the verified replay. Make native LP certificate and
+  parameter decoding stack-safe.
+  https://github.com/Z3Prover/z3/pull/11578, https://github.com/Z3Prover/z3/pull/11606,
+  https://github.com/Z3Prover/z3/pull/11618
+- Scope-check binder certificates and extend quantified, positive/negative
+  NNF, and typed Skolem replay, including Hilbert-epsilon bridges.
+  Make Cherry checker traversal stack-safe and show readable pending
+  proof conditions in both native backends. Unsupported and over-budget
+  steps remain explicit obligations; these additions do not establish
+  unconditional end-to-end SMT-LIB soundness.
+  https://github.com/Z3Prover/z3/pull/11450, https://github.com/Z3Prover/z3/pull/11478,
+  https://github.com/Z3Prover/z3/pull/11493, https://github.com/Z3Prover/z3/pull/11503,
+  https://github.com/Z3Prover/z3/pull/11515
+- Expand Lean reconstruction to supported mixed Int/Real coercions,
+  integer remainder, Real absolute value, and propositional
+  pseudo-Boolean constraints. Handle deeper and wider proofs, large
+  Farkas conflicts, and Gomory cuts. Check division, modulo, remainder,
+  absolute-value axioms, and Boolean-constant EUF/Tseitin steps natively.
+  Add an on-demand Lean workflow sharing its driver with CI.
+  https://github.com/Z3Prover/z3/pull/11442, https://github.com/Z3Prover/z3/pull/11451,
+  https://github.com/Z3Prover/z3/pull/11519, https://github.com/Z3Prover/z3/pull/11521,
+  https://github.com/Z3Prover/z3/pull/11539
+- Extend Lean reconstruction to arrays, sets, array maps, enumeration
+  datatypes, and uninterpreted functions combined with Int/Real
+  arithmetic. Support arrays of enumerations, additional constant-array
+  rewrites, and large `distinct` constraints through the clause log.
+  https://github.com/Z3Prover/z3/pull/11588, https://github.com/Z3Prover/z3/pull/11592,
+  https://github.com/Z3Prover/z3/pull/11602
+- Accept scripts containing print-only and optimization commands when
+  certifying unsatisfiable hard assertions in Lean; this does not certify
+  optimization optimality. Reduce reconstruction cost for deep ITE
+  chains, propositional lemmas, and balanced arithmetic sums.
+  https://github.com/Z3Prover/z3/pull/11623
+- Handle empty inputs to Python `PbEq`, `PbLe`, and `PbGe`, returning
+  the appropriate Boolean constraint instead of raising an unpacking
+  error.
+  https://github.com/Z3Prover/z3/pull/11621
+- Print n-ary bit-vector concatenations as nested binary SMT-LIB
+  `concat` applications so printed formulas can be parsed back.
+  https://github.com/Z3Prover/z3/pull/11551
+- Prevent AST and API object reference-count overflow under extreme
+  sharing by saturating their reference counts.
+  https://github.com/Z3Prover/z3/commit/472ec49dd,
+  https://github.com/Z3Prover/z3/commit/6283c6564
+- **Java packaging:** include Linux ARM64 in platform and universal JARs,
+  and attach standalone JARs to Nightly downloads. Add source/Javadoc
+  companions, validated Maven repository bundles, an optional POM-only
+  platform selector, and Maven/Gradle consumer checks. Use Maven platform
+  classifiers `linux-x86_64`, `linux-aarch_64`, `windows-x86_64`, and
+  `osx-aarch_64`. Maven Central deployment is opt-in and requires explicitly
+  configured coordinates and publication settings.
+  https://github.com/Z3Prover/z3/pull/11454, https://github.com/Z3Prover/z3/pull/11457,
+  https://github.com/Z3Prover/z3/pull/11472, https://github.com/Z3Prover/z3/pull/11483,
+  https://github.com/Z3Prover/z3/pull/11484, https://github.com/Z3Prover/z3/pull/11494,
+  https://github.com/Z3Prover/z3/pull/11518
+- Reuse bundled Java native libraries across JVM restarts with a verified
+  per-user cache and atomic publication, retaining private-copy fallbacks
+  for ClassLoader ownership conflicts. Honor the configured compression
+  level when writing native JAR entries.
+  https://github.com/Z3Prover/z3/pull/11496, https://github.com/Z3Prover/z3/pull/11492
+- Release the OCaml runtime lock during fixedpoint queries, optimization
+  checks, and tactic application; reacquire it when needed by `on_clause`
+  callbacks.
+  https://github.com/Z3Prover/z3/pull/11476, https://github.com/Z3Prover/z3/pull/11479
+- Restore `split-clause` registration in static library builds, update
+  Bazel's `rules_foreign_cc` dependency for current CMake/platform support,
+  and shorten benchmark paths for Windows checkouts.
+  https://github.com/Z3Prover/z3/pull/11526, https://github.com/Z3Prover/z3/pull/11490,
+  https://github.com/Z3Prover/z3/pull/11510
+
+**Acknowledgements:** Thanks to Gabriel Ebner (Cherry proof checking),
+Hiroshi Unno (OCaml bindings), Jason E. Aten (QBMC proof reconstruction),
+Jean-Frédéric Etienne (SMT branching and recursive-function unfolding),
+Lev Nachmanson (optimization, SAT fixes, and Lean/native proof checking),
+msuad (@msuadOf; floating-point enumeration probes),
+nieyuanhong (Java packaging and Maven integration), and Prajval Arora
+(MaxSMT fixes) for their contributions to this release.
+
+
+Version 5.3.3
+==============
+
+- **Java release packages:** add API-only, platform-specific, and universal
+  JARs to GitHub release artifacts. Bundled-native packages cover Linux x64,
+  Windows x64, and macOS arm64; the universal JAR contains all three.
+  Fall back to extracting and loading the bundled Z3 and JNI libraries when
+  conventional native-library loading fails. Preserve `z3.skipLibraryLoad`
+  and Java 8 compatibility. Gate release publication on source/version
+  consistency, checksums, and native smoke tests; include provenance and
+  validation reports. This does not add Maven publishing.
+  https://github.com/Z3Prover/z3/pull/11434, https://github.com/Z3Prover/z3/pull/11441
+- **MaxSMT performance:** bound core-guided optimization using the linear
+  relaxation of hard constraints, and try integral soft-literal assignments
+  from the relaxation before extracting cores. This improves problems with
+  cardinality, pseudo-Boolean, and linear arithmetic constraints.
+  Enable by default with `opt.maxres.lp_relaxation`, with a separate
+  `opt.maxres.lp_relaxation_rlimit` budget. Thanks to Lev Nachmanson.
+  https://github.com/Z3Prover/z3/pull/11428
+- Simplify modular inverse equalities over compound arithmetic expressions,
+  including distributed sums and constant offsets, using bounded,
+  coefficient-reducing rewrites.
+  https://github.com/Z3Prover/z3/pull/11365
+- Fix incorrect transcendental results by validating actual witness
+  intervals before widening enclosures and linking transcendental variables
+  to their expanded polynomial definitions. Guard inverse-trigonometric
+  and inverse-hyperbolic cancellation rewrites by their valid domains.
+  https://github.com/Z3Prover/z3/pull/11364, https://github.com/Z3Prover/z3/pull/11438
+- Fix incremental symbolic Real-to-floating-point rounding using a direct
+  linear-real encoding that preserves all five rounding modes, signed zero,
+  subnormals, ties, and overflow. Preserve NaN congruence across raw-bit
+  constructors, uninterpreted functions, and array boundaries without
+  restricting legal NaN signs or payloads.
+  https://github.com/Z3Prover/z3/pull/11421, https://github.com/Z3Prover/z3/pull/11419
+- Correct signed bit-vector modulus in integer blasting and avoid unsound
+  folding of nested symbolic rotations at non-power-of-two widths.
+  https://github.com/Z3Prover/z3/pull/11417
+- Resolve datatype match constructors using the scrutinee's instantiated
+  sort. Detect recursive datatype cycles through sequence concatenations
+  and equivalence classes, and correct subterm polarity, conflict
+  dependencies, relevance, and antisymmetry. Reject unsupported nested
+  recursion in `:subterm` declarations instead of producing incorrect results.
+  https://github.com/Z3Prover/z3/pull/11418, https://github.com/Z3Prover/z3/pull/11411
+- Preserve singleton cardinalities for datatype array fields with singleton
+  ranges, including arrays over infinite index domains. Thanks to Roberto
+  Pettinau.
+  https://github.com/Z3Prover/z3/pull/11330
+- Keep finite-set cardinality completion state consistent with its Boolean
+  subsolver across backtracking, preventing spurious zero-cardinality
+  equations and incorrect `unsat` results.
+  https://github.com/Z3Prover/z3/pull/11440
+- Leave injectivity axioms unrefined when a passive bound variable repeats,
+  avoiding a stronger, unsound axiom.
+  https://github.com/Z3Prover/z3/pull/11439
+- Preserve already guarded recursive-function bodies instead of moving
+  sibling conjuncts into case guards, avoiding unnecessary eager
+  internalization and sequence-solving regressions.
+  https://github.com/Z3Prover/z3/pull/11423
+- Correct `last_indexof` positions in concatenated sequences, including
+  symbolic-length prefixes and overlapping matches. Fully simplify
+  `str.indexof` with empty patterns and large offsets.
+  https://github.com/Z3Prover/z3/pull/11328, https://github.com/Z3Prover/z3/pull/11412
+- Honor sequence-theory timeouts and resource limits during equation
+  normalization, axiom processing, and fixed-length construction.
+  Bound eager normalization during cancellation-suspended callbacks and
+  retain unfinished work for interruptible propagation.
+  https://github.com/Z3Prover/z3/pull/11331, https://github.com/Z3Prover/z3/pull/11356
+- Avoid stack overflow when processing deeply nested sequence
+  concatenations in quantified String/Regex problems.
+  https://github.com/Z3Prover/z3/pull/11410
+- Avoid distributing shared conjunctions repeatedly during clause
+  flattening, including conjunctions already encoded by an earlier
+  incremental check.
+  https://github.com/Z3Prover/z3/pull/11308, https://github.com/Z3Prover/z3/pull/11334
+- Clear polling-timer deadlines when the last timer ends, so later
+  checks in the same context are not spuriously cancelled.
+  https://github.com/Z3Prover/z3/pull/11350
+- Harden C API validation for out-of-range subgoal indices, excessive
+  constructor accessor counts, and null algebraic or floating-point
+  arguments. Reject overflowing `int2bv` widths, negative `bit2bool`
+  indices, and unsupported one-argument Real-to-FP conversions without
+  out-of-bounds accesses.
+  https://github.com/Z3Prover/z3/pull/11399, https://github.com/Z3Prover/z3/pull/11406,
+  https://github.com/Z3Prover/z3/pull/11397, https://github.com/Z3Prover/z3/pull/11398
+- Treat zero values for `sls.restart_base`, `smt.qi.profile_freq`,
+  `smt.arith.branch_cut_ratio`, and `smt.arith.nl.horner_frequency` as one,
+  avoiding division-by-zero crashes.
+  https://github.com/Z3Prover/z3/pull/11400, https://github.com/Z3Prover/z3/pull/11432
+- Preserve negated bounds in Spacer's bound-expansion generalizer.
+  Correct residual reverse arcs in its min-cut support, fixing
+  nontermination and incorrect cuts with `spacer.iuc=2`.
+  https://github.com/Z3Prover/z3/pull/11404, https://github.com/Z3Prover/z3/pull/11401
+- Extend F*/Pulse checking of finite-field rewrites and bounded exhaustive
+  theory lemmas, and replay polynomial-ideal certificates built from
+  definition equations and positive premises.
+  https://github.com/Z3Prover/z3/pull/11358, https://github.com/Z3Prover/z3/pull/11368
+- Expand F*/Pulse bit-vector checking with scoped fresh-bit projections,
+  extraction over arithmetic, conditionals, and binary concatenations,
+  bounded evaluation, and symbolic addition normalization. Add checked
+  nonlinear factor-sign rewrites and integer rounding cuts.
+  https://github.com/Z3Prover/z3/pull/11367, https://github.com/Z3Prover/z3/pull/11416,
+  https://github.com/Z3Prover/z3/pull/11371, https://github.com/Z3Prover/z3/pull/11430
+- Extend F*/Pulse checking of universal-block flattening, unused Skolem
+  blocks, and integer-indexed array-store disequalities. Make proof
+  traversal and native marshaling stack-safe, and bound shared-expression
+  expansion to prevent Cherry stack and allocation crashes.
+  Unsupported and over-budget proof steps remain explicit unverified
+  obligations.
+  https://github.com/Z3Prover/z3/pull/11348, https://github.com/Z3Prover/z3/pull/11359,
+  https://github.com/Z3Prover/z3/pull/11366,
+  https://github.com/Z3Prover/z3/commit/e9bfb315f
+- Improve Lean reconstruction of clausal certificates with propositional
+  CNF bridge proofs and tactic-based propagation lemmas. Trim clause logs
+  from 4 KB, and fix native proof-trimmer handling of never-added clauses,
+  conflicts, repeated literals, and nested negations in Boolean arguments.
+  https://github.com/Z3Prover/z3/pull/11355, https://github.com/Z3Prover/z3/pull/11424,
+  https://github.com/Z3Prover/z3/pull/11429
+- Retain all built-in tactic, probe, and simplifier registrations in
+  JavaScript/WebAssembly static builds without whole-archive linking.
+  https://github.com/Z3Prover/z3/pull/11353
+- Publish stable source tarballs as explicit GitHub release assets.
+  Derive Bazel shared-library names from the Z3 version and correct
+  Windows executable and static-library names.
+  https://github.com/Z3Prover/z3/pull/11370, https://github.com/Z3Prover/z3/pull/11414
+- Remove duplicate OCaml native-link inputs, normalize Python install
+  paths, and fix compiler warnings, standalone CMake compatibility, and
+  tagless Git version descriptions.
+  https://github.com/Z3Prover/z3/commit/7d4758a82
+
+
+Version 5.3.2
+==============
+
+- **QF_LRA performance:** reduce simplex and bound-propagation overhead by
+  deriving bounds only for columns that can use them, honoring the configured
+  equality-propagation setting, and skipping redundant bound assertions.
+  Add fast paths for small-integer arithmetic and fused rational operations,
+  and update pivot rows in place to avoid temporary arithmetic objects.
+  Skip unchanged preprocessing passes and avoid repeated allocation of
+  expression marks during arithmetic sign analysis. Thanks to Lev Nachmanson.
+  https://github.com/Z3Prover/z3/pull/11253, https://github.com/Z3Prover/z3/pull/11256,
+  https://github.com/Z3Prover/z3/pull/11288, https://github.com/Z3Prover/z3/pull/11292
+- Further optimize the LP kernel with bounded small-fraction fast paths,
+  deferred bound-explanation construction, and matrix-row buffer swaps.
+  Fix rational addition and subtraction when the result aliases an input.
+  https://github.com/Z3Prover/z3/pull/11306
+- Honor LP timeouts and charge pivot work against resource limits without
+  leaving the solver unusable after cancellation. Respect resource limits
+  during nonlinear common-factor exploration and unconditional recursive-function
+  expansion, avoiding runaway work and recursive-expansion overflows.
+  https://github.com/Z3Prover/z3/pull/11283, https://github.com/Z3Prover/z3/pull/11316,
+  https://github.com/Z3Prover/z3/pull/11294
+- **macOS PyPI wheel compatibility:** normalize platform version tags for
+  macOS 11 and later to `macosx_<major>_0_<arch>`, instead of using the build
+  machine's minor version. For example, `macosx_26_5_arm64` becomes
+  `macosx_26_0_arm64`, and `macosx_13_3_x86_64` becomes
+  `macosx_13_0_x86_64`. This prevents pip from rejecting otherwise compatible
+  wheels as unsupported on the platform. Apply the normalization to both
+  local builds and packages assembled from release archives; preserve the
+  major/minor tags used by macOS 10.x. Thanks to Kevin Turcios.
+  https://github.com/Z3Prover/z3/pull/11300
+- Reduce Python FFI round trips when constructing expressions, and fix
+  retrieving sorts from `AstVector`, including indexing, slicing, and
+  translated vectors.
+  https://github.com/Z3Prover/z3/pull/11299, https://github.com/Z3Prover/z3/pull/11302
+- Reduce cgo and WebAssembly calls and temporary sort allocations in the Go
+  and JavaScript bindings. Cache arithmetic operand sorts within JavaScript
+  operations and defer sort-name lookup until an error is reported.
+  Thanks to Kevin Turcios.
+  https://github.com/Z3Prover/z3/pull/11310, https://github.com/Z3Prover/z3/pull/11317
+- Fix JavaScript `Sort.cast` validation for uninterpreted sorts, arrays,
+  finite sets, and datatypes so expressions of a different sort are rejected.
+  Thanks to Kevin Turcios.
+  https://github.com/Z3Prover/z3/pull/11309
+- Restore variable elimination for expanded `define-fun` macros without
+  weakening the protection for recursive definitions. Reduce temporary
+  arithmetic during integer patching.
+  https://github.com/Z3Prover/z3/pull/11235, https://github.com/Z3Prover/z3/pull/11297
+- Fix array-conflict justifications that omitted index-equality dependencies,
+  and prevent variable capture when rewriting constant arrays, lambdas, and
+  array maps.
+  https://github.com/Z3Prover/z3/pull/11296, https://github.com/Z3Prover/z3/pull/11233,
+  https://github.com/Z3Prover/z3/pull/11282
+- Propagate congruence through stores and maps over lambda arrays in the
+  legacy SMT array solver, fixing incorrect `sat` results for derived-array
+  equalities, including aliases and datatype fields.
+  https://github.com/Z3Prover/z3/pull/11322
+- Correct the default value of array stores over singleton index domains in
+  SAT/SMT (`sat.smt=true`), preventing incorrect `sat` and `unsat` results for
+  single- and multi-index arrays. Thanks to Roberto Pettinau.
+  https://github.com/Z3Prover/z3/pull/11324
+- When `rewriter.expand_store_eq=true`, count stores on both sides of an
+  array equality before requiring equal constant-array base values. This
+  avoids incorrect `unsat` results when the combined stores cover the domain.
+  Thanks to Roberto Pettinau.
+  https://github.com/Z3Prover/z3/pull/11326
+- Restore MBQI model finding for quantified floating-point problems by
+  preserving wrapped uninterpreted-function applications instead of adding
+  unnecessary quantified bridge axioms. Handle both floating-point and
+  rounding-mode results.
+  https://github.com/Z3Prover/z3/pull/11320
+- Recheck integer feasibility after nonlinear bound optimization to prevent
+  incorrect `sat` results and invalid models for floor/remainder constraints.
+  https://github.com/Z3Prover/z3/pull/11263
+- Preserve negative finite-set memberships during model construction, fix
+  finite-set union cardinality assertions, and prevent filtering crashes on
+  Boolean arrays.
+  https://github.com/Z3Prover/z3/pull/11262, https://github.com/Z3Prover/z3/pull/11227,
+  https://github.com/Z3Prover/z3/pull/11261
+- Propagate sequence equalities through term-valued ITEs to avoid missing
+  branch equalities and producing invalid models.
+  https://github.com/Z3Prover/z3/pull/11286
+- Enable scoped model completion during Spacer term-graph projection so
+  undefined conditions in inactive ITE branches receive consistent values.
+  https://github.com/Z3Prover/z3/pull/11241
+- Fix destination-context ownership in OCaml translation bindings and
+  prevent double deletion of shared contexts during parallel finalization.
+  https://github.com/Z3Prover/z3/pull/11284, https://github.com/Z3Prover/z3/pull/11285
+- Record finite-field polynomial-ideal proof evidence through preprocessing,
+  classic SMT, and SAT/EUF, making it available through `get-proof`.
+  Thanks to Romain Soulat.
+  Fix finite-field proof-justification lifetimes and duplicate EUF theory
+  notifications after a user scope is popped.
+  https://github.com/Z3Prover/z3/pull/11228,
+  https://github.com/Z3Prover/z3/commit/640a28927,
+  https://github.com/Z3Prover/z3/commit/31d9fd1ce
+- Add opt-in clausal SMT search proof logging with `smt.clause_proof` and
+  verified F* checking. Expand native proof marshaling and checked arithmetic,
+  bit-vector, datatype, and quantified rewrite coverage. Build standalone
+  OCaml and Cherry proof checkers and publish checksummed executable packages.
+  Stabilize arithmetic and bit-vector proof verification without increasing
+  proof budgets, and replay a fixed QF_BV benchmark corpus.
+  Unsupported proof steps remain explicit unverified obligations.
+  https://github.com/Z3Prover/z3/pull/11264,
+  https://github.com/Z3Prover/z3/commit/b7d22e4e2,
+  https://github.com/Z3Prover/z3/commit/871cad48c,
+  https://github.com/Z3Prover/z3/commit/943faccf3
+- Add a benchmark-driven Pulse checker repair workflow that publishes
+  proposed F* sources, portable patches, and validation evidence as artifacts.
+  Run-specific issues describe the updates for maintainer-directed Copilot
+  integration; incomplete candidates are explicitly marked and are not
+  integrated automatically.
+  https://github.com/Z3Prover/z3/commit/85f45b637
+- Extend Lean reconstruction for UF and linear Real/Int arithmetic, certify
+  additional integer theory lemmas, and fix proof-trimmer pruning.
+  https://github.com/Z3Prover/z3/pull/11224, https://github.com/Z3Prover/z3/pull/11276
+- Avoid duplicate shared-library copies in Unix distribution archives and
+  restore static `libz3.a` packaging. Fix nightly static-library builds when
+  language bindings are enabled, restoring the shared-library and binding
+  configuration after the static build, including on failure.
+  https://github.com/Z3Prover/z3/pull/11252, https://github.com/Z3Prover/z3/pull/11287,
+  https://github.com/Z3Prover/z3/commit/b455012d9
+
+
+Version 5.3.1
+==============
+
+- Add native `Complex` arithmetic with `(complex.make re im)`, `(complex.real z)`, `(complex.imag z)`,
+  overloaded `+`, `-`, `*`, `/`, and equality. Simplification reduces complex
+  arithmetic to pairs of Reals, supported by the default arithmetic solver,
+  SAT/EUF arithmetic, and `qfnra-nlsat`. Division computes
+  `((ac+bd)/(c*c+d*d), (bc-ad)/(c*c+d*d))` for `(a+bi)/(c+di)`,
+  using totalized Real division, including at zero. Complex numbers have no
+  ordering. C, C++, .NET, Java, OCaml, JavaScript/TypeScript, and Python APIs
+  expose the sort, constructor, projections, arithmetic, and typed model values.
+- Fix unsound nonlinear-arithmetic exponentiation bounds: reverse exponent
+  inequalities for bases below one and guard base-crossing refinements against
+  negative exponents. Add F* counterexamples and soundness proofs for the corrected
+  bounds. Fixes #11179.
+  https://github.com/Z3Prover/z3/commit/caa5da241
+- Extend higher-order quantifier matching to nested Boolean connectives, array-store
+  candidates, and arithmetic comparisons over array selections.
+  https://github.com/Z3Prover/z3/commit/30dd4fe48
+- Extend Lean proof reconstruction to QF_UF and QF_LRA refutations from the legacy
+  SMT proof object, including predicates whose arguments are all Boolean. Record
+  arithmetic conflict and propagation coefficients for exact replay.
+  https://github.com/Z3Prover/z3/pull/11176
+- Extend the F*/Pulse proof checker with unified, scoped proof-DAG checking,
+  memoization, verified Boolean normalization and bounded truth-table rewrites,
+  commutativity rules, and ground array theory-lemma checking. Keep unsupported
+  steps as explicit unverified obligations.
+  https://github.com/Z3Prover/z3/commit/a1636cc9e,
+  https://github.com/Z3Prover/z3/commit/ee33c3f64,
+  https://github.com/Z3Prover/z3/commit/11306ced8
+- Fix excessive Clang-CL warnings and compiler-warning flags leaking into Windows
+  linker options. Avoid an unnecessary signed 128-bit division in finite-field
+  inversion that caused static-link failures.
+  https://github.com/Z3Prover/z3/commit/1414db069
+- Build Unix distribution binaries without embedded debug information to reduce
+  archive size. https://github.com/Z3Prover/z3/pull/11182
+
+
+Version 5.3.0
+==============
+
+This release contains substantial contributions:
+- The build system is updated and consolidated to use CMake exclusively. Thanks to Alex Reinking
+- It includes a first version of a Finite Field theory solver. Thanks to Romain Soulat.
+
+
+- Add QF_FF (finite field) logic support, imported from the community branch
+  RSoulatIOHK/z3:codex/qf-ff. Thanks to Romain Soulat.
+  https://github.com/Z3Prover/z3/pull/11019, https://github.com/Z3Prover/z3/pull/11020
+- Add a higher-order quantifier solver. https://github.com/Z3Prover/z3/pull/10639
+- Add associative and sequence EUF plugins. https://github.com/Z3Prover/z3/pull/10752
+- Add native Boolean proof certificates and Lean reconstruction for QF_LRA and QF_UF
+  refutations, including Real and uninterpreted-sort ITE terms, multiple uninterpreted
+  sorts, and Boolean arguments to uninterpreted functions. Outline long refutations
+  into bounded Lean lemmas for scalable proof replay.
+  https://github.com/Z3Prover/z3/pull/11017, https://github.com/Z3Prover/z3/pull/11085,
+  https://github.com/Z3Prover/z3/pull/11143, https://github.com/Z3Prover/z3/pull/11144,
+  https://github.com/Z3Prover/z3/pull/11167, https://github.com/Z3Prover/z3/pull/11168
+- Introduce a generalized Parikh engine and integrate `seq.power` into the sequence
+  solver and legacy string solver. Thanks to Clemens Eisenhofer.
+  https://github.com/Z3Prover/z3/pull/10701, https://github.com/Z3Prover/z3/pull/10705,
+  https://github.com/Z3Prover/z3/pull/10695, https://github.com/Z3Prover/z3/pull/10719,
+  https://github.com/Z3Prover/z3/pull/10599, https://github.com/Z3Prover/z3/pull/10565,
+  https://github.com/Z3Prover/z3/pull/10532
+- Add a recfun finder simplifier and rework recursive-function/lambda handling in MBQI
+  and `theory_recfun`, fixing several recursive-function soundness and incompleteness
+  issues. Thanks to Jean-Frédéric Etienne.
+  https://github.com/Z3Prover/z3/pull/10829, https://github.com/Z3Prover/z3/pull/10859,
+  https://github.com/Z3Prover/z3/pull/10843, https://github.com/Z3Prover/z3/pull/10887,
+  https://github.com/Z3Prover/z3/pull/10895, https://github.com/Z3Prover/z3/pull/10904,
+  https://github.com/Z3Prover/z3/pull/10828, https://github.com/Z3Prover/z3/pull/10814
+- Rework the CMake build system: relocatable pkg-config metadata, `z3::libz3` as the
+  preferred consumption target, a reworked component graph, support for co-installed
+  static/shared packages, a relaxed CMake version requirement (3.26), and refreshed
+  build documentation. Thanks to Alex Reinking.
+  https://github.com/Z3Prover/z3/pull/10909, https://github.com/Z3Prover/z3/pull/10840,
+  https://github.com/Z3Prover/z3/pull/10839, https://github.com/Z3Prover/z3/pull/10830,
+  https://github.com/Z3Prover/z3/pull/10741, https://github.com/Z3Prover/z3/pull/10734,
+  https://github.com/Z3Prover/z3/pull/10733, https://github.com/Z3Prover/z3/pull/10717,
+  https://github.com/Z3Prover/z3/pull/10716, https://github.com/Z3Prover/z3/pull/10753,
+  https://github.com/Z3Prover/z3/pull/10710, https://github.com/Z3Prover/z3/pull/10751
+- Add `smt.qi.update_generation` parameter to control quantifier-instance generation
+  updates on re-internalization. Thanks to N. Swamy.
+  https://github.com/Z3Prover/z3/pull/11103
+- Add cross-platform solver-determinism checks and a series of fixes that make solver
+  output reproducible across platforms (random-seed parsing, AST-construction order,
+  signed/unsigned char handling, and more). Thanks to Guido Martínez.
+  https://github.com/Z3Prover/z3/pull/11102, https://github.com/Z3Prover/z3/pull/11116,
+  https://github.com/Z3Prover/z3/pull/11109, https://github.com/Z3Prover/z3/pull/11113,
+  https://github.com/Z3Prover/z3/pull/11098, https://github.com/Z3Prover/z3/pull/11099,
+  https://github.com/Z3Prover/z3/pull/11117, https://github.com/Z3Prover/z3/pull/11105,
+  https://github.com/Z3Prover/z3/pull/11104, https://github.com/Z3Prover/z3/pull/11082,
+  https://github.com/Z3Prover/z3/pull/11076, https://github.com/Z3Prover/z3/pull/11077,
+  https://github.com/Z3Prover/z3/pull/11057, https://github.com/Z3Prover/z3/pull/11058,
+  https://github.com/Z3Prover/z3/pull/11066, https://github.com/Z3Prover/z3/pull/11067,
+  https://github.com/Z3Prover/z3/pull/11068, https://github.com/Z3Prover/z3/pull/11059,
+  https://github.com/Z3Prover/z3/pull/11021
+- Improve nonlinear and multi-objective optimization: share single/multi-objective
+  search bounds, optimize real and algebraic objectives over nlsat cells (OMT for
+  QF_NRA), enumerate Pareto fronts for pure NRA problems, and fix soundness and
+  robustness issues with unbounded and quantified objectives. Continue lexicographic
+  optimization after an unbounded objective. Thanks to Lev Nachmanson.
+  https://github.com/Z3Prover/z3/pull/11023, https://github.com/Z3Prover/z3/pull/11119,
+  https://github.com/Z3Prover/z3/pull/10957, https://github.com/Z3Prover/z3/pull/10947,
+  https://github.com/Z3Prover/z3/pull/10936, https://github.com/Z3Prover/z3/pull/10923,
+  https://github.com/Z3Prover/z3/pull/10921, https://github.com/Z3Prover/z3/pull/10914,
+  https://github.com/Z3Prover/z3/pull/10911, https://github.com/Z3Prover/z3/pull/10908,
+  https://github.com/Z3Prover/z3/pull/10901, https://github.com/Z3Prover/z3/pull/10896,
+  https://github.com/Z3Prover/z3/pull/10890, https://github.com/Z3Prover/z3/pull/10847,
+  https://github.com/Z3Prover/z3/pull/10783, https://github.com/Z3Prover/z3/pull/10765,
+  https://github.com/Z3Prover/z3/pull/10736, https://github.com/Z3Prover/z3/pull/10725,
+  https://github.com/Z3Prover/z3/pull/10724, https://github.com/Z3Prover/z3/pull/10723,
+  https://github.com/Z3Prover/z3/pull/10722, https://github.com/Z3Prover/z3/pull/10718,
+  https://github.com/Z3Prover/z3/pull/10687, https://github.com/Z3Prover/z3/pull/10661,
+  https://github.com/Z3Prover/z3/pull/10658
+- Pin GitHub Actions workflows to full-length commit SHAs for supply-chain security.
+  Thanks to Dan Fiedler. https://github.com/Z3Prover/z3/pull/11108
+- Use shared smart constructors and fix union normalization in symbolic regex
+  derivatives. Thanks to Margus Veanes.
+  https://github.com/Z3Prover/z3/pull/10926, https://github.com/Z3Prover/z3/pull/10920
+- Parallelize the GCC LTO link step in the CMake build. Thanks to Andrew Teylu.
+  https://github.com/Z3Prover/z3/pull/10556
+- Fix floating-point division normalization. Thanks to 1sgtpepper.
+  https://github.com/Z3Prover/z3/pull/10216
+- Fix correctness, incompleteness, and robustness issues affecting solving and models,
+  including MBQI returning `unknown` on array model values over uninterpreted sorts;
+  thread-safety defects in parallel SMT reached via the QF_BV fallback; array-theory
+  give-up for uninterpreted lambda uses; incorrect floating-point results for symbolic
+  Real-to-FloatingPoint rounding, extreme integer exponents, `fp.rem` truncation, and
+  `fp.fma` rounding; unsound `unsat`/`sat` results from nonlinear-arithmetic power
+  lemmas, transcendental function bounds, and NLSAT atan2 refinements; unsound
+  quantifier elimination and recursive-function body axiom reification; use-after-free
+  and segfault fixes in `bv2int`, term enumeration, and `mk_power_axiom`; and cycle
+  and soundness fixes in the sequence solver for `seq.power` and sequence extraction.
+  https://github.com/Z3Prover/z3/pull/11164, https://github.com/Z3Prover/z3/pull/11166,
+  https://github.com/Z3Prover/z3/pull/11162, https://github.com/Z3Prover/z3/pull/11159,
+  https://github.com/Z3Prover/z3/pull/11160, https://github.com/Z3Prover/z3/pull/10888,
+  https://github.com/Z3Prover/z3/pull/10610, https://github.com/Z3Prover/z3/pull/10611,
+  https://github.com/Z3Prover/z3/pull/11005, https://github.com/Z3Prover/z3/pull/11004,
+  https://github.com/Z3Prover/z3/pull/11038, https://github.com/Z3Prover/z3/pull/11039,
+  https://github.com/Z3Prover/z3/pull/10971, https://github.com/Z3Prover/z3/pull/10630,
+  https://github.com/Z3Prover/z3/pull/11066, https://github.com/Z3Prover/z3/pull/10970,
+  https://github.com/Z3Prover/z3/pull/10594, https://github.com/Z3Prover/z3/pull/10713,
+  https://github.com/Z3Prover/z3/pull/10624
+- Fix various incremental-solving and model-completion bugs: MBQI loops on quantified
+  finite-array equalities, incorrect `unsat` for extensionally equal small-domain arrays
+  with `sat.smt=true`, constant arrays over uninterpreted sorts returning `unsat`, and
+  preserving fixed datatype accessors in batched `get-consequences`.
+  https://github.com/Z3Prover/z3/pull/10937, https://github.com/Z3Prover/z3/pull/10982,
+  https://github.com/Z3Prover/z3/pull/11071, https://github.com/Z3Prover/z3/pull/11002
+- Preserve cached special-relation declarations after pop to prevent use-after-free
+  during model construction. https://github.com/Z3Prover/z3/pull/11141
+- Respect known sequence length lower bounds when creating fresh model values.
+  Fixes #7664. https://github.com/Z3Prover/z3/pull/11123
+- Restore opt-in default for forall distribution (`smt.distribute_forall=false`).
+  https://github.com/Z3Prover/z3/pull/11163
+- Honor binary exponents in Z3Py `FPVal`. https://github.com/Z3Prover/z3/pull/11161
+- Avoid regex unfolding for provably out-of-range substring offsets, and keep symbolic
+  regex ranges out of ground equivalence checks.
+  https://github.com/Z3Prover/z3/pull/11165, https://github.com/Z3Prover/z3/pull/11091
+- Fix stack overflow in seq concat/length-limit handling.
+  https://github.com/Z3Prover/z3/pull/11042
+- Install a non-exiting error handler when creating JNI contexts so errors become
+  managed `Z3Exception`s, and document the default C API error handler's `exit(1)`
+  behavior. https://github.com/Z3Prover/z3/pull/11148
+- JS/WASM bindings: defer GC finalizers during async calls, use a per-module async
+  mutex, and cancel abandoned calls. https://github.com/Z3Prover/z3/pull/11001
+- Reject backslash in quoted symbols per the SMT-LIB 2.5+ spec, and reject loose de
+  Bruijn variables in constant-based quantifiers.
+  https://github.com/Z3Prover/z3/pull/10869, https://github.com/Z3Prover/z3/pull/10617
+
+
 Version 5.2.0
 ==============
+ - skipped because npmjs uses z3-solver with 5.2.0 already.
 
 Version 5.1.0
 ==============

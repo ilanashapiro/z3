@@ -149,7 +149,7 @@ static inline unsigned get_num_1bits(uint64_t v) {
         v1 &= v1 - 1; 
     }
 #endif
-    v = v - (v >> 1) & 0x5555555555555555;
+    v = v - ((v >> 1) & 0x5555555555555555);
     v = (v & 0x3333333333333333) + ((v >> 2) & 0x3333333333333333); 
     v = (v + (v >> 4)) & 0x0F0F0F0F0F0F0F0F;
     uint64_t r = (v * 0x0101010101010101) >> 56;
@@ -362,6 +362,19 @@ public:
 
     int operator()() {
         return ((m_data = m_data * 214013L + 2531011L) >> 16) & 0x7fff; 
+    }
+
+    // Assemble 32 bits from three 15-bit draws, most significant bits first.
+    uint32_t next_uint32() {
+        uint32_t r = (*this)();
+        r = (r << 15) | (*this)();
+        return (r << 2) | ((*this)() & 3);
+    }
+
+    // Draw the high half before the low half.
+    uint64_t next_uint64() {
+        uint64_t r = next_uint32();
+        return (r << 32) | next_uint32();
     }
 
     unsigned operator()(unsigned u) {

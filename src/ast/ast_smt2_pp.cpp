@@ -19,6 +19,8 @@ Revision History:
 
 --*/
 #include "ast/ast_smt2_pp.h"
+#include "ast/bv_decl_plugin.h"
+#include "ast/ff_decl_plugin.h"
 #include "ast/shared_occs.h"
 #include "ast/pp.h"
 #include "ast/ast_ll_pp.h"
@@ -106,7 +108,7 @@ format * smt2_pp_environment::pp_as(format * fname, sort * s) {
     return mk_seq1<format**, f2f>(get_manager(), buf, buf + 2, f2f(), "as");
 }
 
-format * smt2_pp_environment::pp_fdecl_params(format * fname, func_decl * f) {
+format * smt2_pp_environment::pp_fdecl_params(format * fname, func_decl * f, bool signatures) {
     SASSERT(is_indexed_fdecl(f));
     unsigned num = f->get_num_parameters();
     ptr_buffer<format> fs;
@@ -121,12 +123,31 @@ format * smt2_pp_environment::pp_fdecl_params(format * fname, func_decl * f) {
             std::string str = f->get_parameter(i).get_rational().to_string();
             fs.push_back(mk_string(get_manager(), str));
         }
+        else if (signatures) {
+            fs.push_back(pp_fdecl_ref(to_func_decl(f->get_parameter(i).get_ast())));
+        }
         else {
             unsigned len;
             fs.push_back(pp_fdecl_name(to_func_decl(f->get_parameter(i).get_ast()), len));
         }
     }
     return mk_seq1(get_manager(), fs.begin(), fs.end(), f2f(), "_");
+}
+
+/**
+   \brief Like pp_fdecl, but the built-in function of an array map is printed
+   with its signature, which the SMT-LIB parser requires to read it back:
+   ((_ map (<= (Int Int) Bool)) a b) instead of ((_ map <=) a b).
+   Other indexed declarations, such as (_ is C) and (_ update-field a), keep
+   their standard form.
+*/
+format * smt2_pp_environment::pp_fdecl_with_signatures(func_decl * f, unsigned & len) {
+    if (get_arutil().is_map(f) && is_indexed_fdecl(f)) {
+        format * fname = pp_fdecl_name(f, len);
+        len = UINT_MAX;
+        return pp_fdecl_params(fname, f, true);
+    }
+    return pp_fdecl(f, len);
 }
 
 format * smt2_pp_environment::pp_fdecl(func_decl * f, unsigned & len) {
@@ -429,6 +450,10 @@ format_ns::format * smt2_pp_environment::pp_sort(sort * s) {
     // This method is redefined in cmd_context::pp_env: support for parametric sorts.
     // Here, we just pretty print builtin sorts: Bool, Int, Real, BitVec and Array.
     ast_manager & m = get_manager();
+    if (ff_util(m).is_ff(s)) {
+        std::string text = "(_ FiniteField " + ff_util(m).modulus(s).to_string() + ")";
+        return mk_string(m, text);
+    }
     if (m.is_bool(s))
         return mk_string(m, "Bool");
     if (get_autil().is_int(s))
@@ -664,6 +689,13 @@ class smt2_printer {
         else if (m_env.get_futil().is_numeral(c)) {
             f = m_env.pp_float_literal(c, m_pp_bv_lits, m_pp_float_real_lits);
         }
+        else if (ff_util(m()).is_numeral(c)) {
+            ff_util u(m());
+            rational value;
+            u.is_numeral(c, value);
+            std::string text = "(as ff" + value.to_string() + " (_ FiniteField " + u.modulus(c->get_sort()).to_string() + "))";
+            f = mk_string(m(), text);
+        }
         else if (m_env.get_dlutil().is_numeral(c)) {
             f = m_env.pp_datalog_literal(c);
         }
@@ -790,28 +822,37 @@ class smt2_printer {
         else if (m().is_pattern(t)) {
             f = mk_seq5<format**, f2f>(m(), it, end, f2f());
         }
+        else if (is_app_of(t, bv_family_id, OP_CONCAT) && t->get_num_args() > 2) {
+            format * children[] = { mk_string(m(), "(concat "), *it++, mk_string(m(), " "),
+                                    *it++, mk_string(m(), ")") };
+            format_ref concat(mk_compose(m(), 5, children), fm());
+            for (; it != end; ++it) {
+                format * children[] = { mk_string(m(), "(concat "), concat.get(),
+                                        mk_string(m(), " "), *it, mk_string(m(), ")") };
+                concat = mk_compose(m(), 5, children);
+            }
+            f = mk_group(m(), concat.get());
+        }
         else {
             unsigned len;
             SASSERT(it < end);
             format * fname = m_env.pp_fdecl(t->get_decl(), len);
+            format_ref heading(mk_indent(m(), 1, mk_compose(m(), mk_string(m(), "("), fname)), fm());
+            format_ref body(fm());
             if (len > MAX_INDENT) {
-                f = mk_group(m(), mk_compose(m(),
-                                             mk_indent(m(), 1, mk_compose(m(), mk_string(m(), "("), fname)),
-                                             mk_indent(m(), SMALL_INDENT, mk_compose(m(),
-                                                                                     mk_seq<format**, f2f>(m(), it, end, f2f()),
-                                                                                     mk_string(m(), ")")))));
+                format_ref rest(mk_seq<format**, f2f>(m(), it, end, f2f()), fm());
+                format_ref close(mk_string(m(), ")"), fm());
+                body = mk_indent(m(), SMALL_INDENT, mk_compose(m(), rest, close));
             }
             else {
                 format * first = *it;
                 ++it;
-                f = mk_group(m(), mk_compose(m(),
-                                             mk_indent(m(), 1, mk_compose(m(), mk_string(m(), "("), fname)),
-                                             mk_indent(m(), len + 2, mk_compose(m(),
-                                                                                mk_string(m(), " "),
-                                                                                first,
-                                                                                mk_seq<format**, f2f>(m(), it, end, f2f()),
-                                                                                mk_string(m(), ")")))));
+                format_ref space(mk_string(m(), " "), fm());
+                format_ref rest(mk_seq<format**, f2f>(m(), it, end, f2f()), fm());
+                format_ref close(mk_string(m(), ")"), fm());
+                body = mk_indent(m(), len + 2, mk_compose(m(), space, first, rest, close));
             }
+            f = mk_group(m(), mk_compose(m(), heading, body));
         }
         info f_info(0, 1, 1);
         info * it2  = m_info_stack.begin() + fr.m_spos;
@@ -1393,7 +1434,7 @@ std::ostream& operator<<(std::ostream& out, mk_ismt2_func const& p) {
     smt2_pp_environment_dbg env(p.m);        
     format_ref r(fm(p.m));
     unsigned len = 0;
-    r = env.pp_fdecl(p.m_fn, len);
+    r = env.pp_fdecl_with_signatures(p.m_fn, len);
     params_ref pa;
     pp(out, r.get(), p.m, pa);
     return out;

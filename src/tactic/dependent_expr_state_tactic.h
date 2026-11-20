@@ -42,6 +42,8 @@ private:
             push();
             for (expr* e : m_frozen)
                 freeze(e);
+            // not every factory applies its params argument
+            m_simp->updt_params(m_params);
         }
         if (!m_model_trail)
             m_model_trail = alloc(model_reconstruction_trail, m, m_trail);
@@ -107,6 +109,8 @@ public:
 
     void reset_updated() override { m_updated = false; }
 
+    bool proofs_enabled() const override { return m_goal && m_goal->proofs_enabled(); }
+
     void updt_params(params_ref const& p) override {
         m_params.append(p);
         init();
@@ -128,9 +132,13 @@ public:
         statistics_report sreport(*this);
         tactic_report report(name(), *in);
         m_goal = in.get();
+        if (in->proofs_enabled() && !m_simp->supports_proofs()) {
+            result.push_back(in.get());
+            cleanup();
+            return;
+        }
         try {
-            if (!in->proofs_enabled() || m_simp->supports_proofs())
-                m_simp->reduce();
+            m_simp->reduce();
         }
         catch (rewriter_exception& ex) {
             throw tactic_exception(ex.what());

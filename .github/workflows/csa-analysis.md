@@ -7,6 +7,12 @@ on:
 
 timeout-minutes: 180
 
+engine:
+  id: copilot
+  model-routing:
+    goal: cost
+    mode: auto
+
 permissions: read-all
 
 network: defaults
@@ -30,7 +36,7 @@ safe-outputs:
 
 steps:
   - name: Checkout repository
-    uses: actions/checkout@v7.0.1
+    uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       persist-credentials: false
 

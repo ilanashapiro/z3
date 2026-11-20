@@ -270,8 +270,11 @@ class fm_tactic : public tactic {
                     if (val_upper_e && has_upper)
                         val_upper_e = mk_min(val_upper_e, u.mk_numeral(upper, false));
                     
-                    if (val_lower_e && val_upper_e)
-                        x_val = u.mk_div(u.mk_add(val_lower_e, val_upper_e), u.mk_real(2));
+                    if (val_lower_e && val_upper_e) {
+                        expr_ref sum(u.mk_add(val_lower_e, val_upper_e), m);
+                        expr_ref two(u.mk_real(2), m);
+                        x_val = u.mk_div(sum, two);
+                    }
                     else if (val_lower_e)
                         x_val = u.mk_add(val_lower_e, u.mk_real(1));
                     else if (val_upper_e)
@@ -736,7 +739,7 @@ class fm_tactic : public tactic {
             for (unsigned i = 0; i < c1.m_num_lits; ++i) {
                 literal l = c1.m_lits[i];
                 bvar b    = lit2bvar(l);
-                char s    = sign(l) ? -1 : 1;
+                int s     = sign(l) ? -1 : 1;
                 if (m_bvar2sign[b] != s) {
                     failed = true;
                     break;
@@ -1699,6 +1702,6 @@ tactic * mk_fm_tactic(ast_manager & m, params_ref const & p) {
     s_p.set_bool("arith_lhs", true);
     s_p.set_bool("elim_and", true);
     s_p.set_bool("som", true);
-    return and_then(using_params(mk_simplify_tactic(m, s_p), s_p), 
+    return and_then(using_params(mk_simplify_tactic(m, s_p), s_p),
                     clean(alloc(fm_tactic, m, p)));
 }

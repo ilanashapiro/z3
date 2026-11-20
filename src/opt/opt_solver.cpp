@@ -19,6 +19,7 @@ Notes:
    
 --*/
 #include <typeinfo>
+#include <cstring>
 #include "ast/reg_decl_plugins.h"
 #include "opt/opt_solver.h"
 #include "smt/smt_context.h"
@@ -33,6 +34,7 @@ Notes:
 #include "opt/opt_params.hpp"
 #include "model/model_smt2_pp.h"
 #include "util/stopwatch.h"
+#include "util/util.h"
 
 namespace opt {
 
@@ -46,7 +48,8 @@ namespace opt {
         m_objective_terms(m),
         m_dump_benchmarks(false),
         m_first(true),
-        m_was_unknown(false) {
+        m_was_unknown(false),
+        m_dual_bound_rlimit(opt_params(p).optsmt_dual_bound_rlimit()) {
         solver::updt_params(p);
         m_params.updt_params(p);
         if (m_params.m_case_split_strategy == CS_ACTIVITY_DELAY_NEW) {            
@@ -62,6 +65,7 @@ namespace opt {
     void opt_solver::updt_params(params_ref const & _p) {
         opt_params p(_p);
         m_dump_benchmarks = p.dump_benchmarks();
+        m_dual_bound_rlimit = p.optsmt_dual_bound_rlimit();
         m_params.updt_params(_p);
         m_context.updt_params(_p);
         m_params.m_arith_auto_config_simplex = true;
@@ -78,6 +82,8 @@ namespace opt {
     
     void opt_solver::collect_statistics_core(statistics & st) const {        
         m_context.collect_statistics(st);
+        st.update("opt-dual-bound-checks", m_dual_bound_checks);
+        st.update("opt-dual-bound-refutations", m_dual_bound_refutations);
     }
     
     void opt_solver::assert_expr_core(expr * t) {
@@ -222,20 +228,21 @@ namespace opt {
     // and guards against LP state corruption for non-linear objectives
     // like mod, fixes #9012.
     bool opt_solver::maximize_objective_isolated(unsigned i, model_ref& baseline_model, expr_ref& blocker) {
-        m_context.push();
-
-        if (!maximize_objective(i, blocker)) {
-            m_context.pop(1);
-            return false;
-        }
-
-        // Save results before popping
-        inf_eps val = m_objective_values[i];
+        inf_eps val;
         model_ref mdl;
-        if (m_objective_models[i])
-            mdl = m_objective_models[i];
+        {
+            m_context.push();
+            // Keep internal scopes separate from the public assumption stack.
+            on_scope_exit pop([&] { m_context.pop(1); });
 
-        m_context.pop(1);
+            if (!maximize_objective(i, blocker).bound_valid)
+                return false;
+
+            // Save results before popping
+            val = m_objective_values[i];
+            if (m_objective_models[i])
+                mdl = m_objective_models[i];
+        }
 
         // Restore the computed values after pop
         m_objective_values[i] = val;
@@ -315,7 +322,9 @@ namespace opt {
 
     /**
        \brief maximize the value of objective i in the current state.
-       Return a predicate that blocks the current maximal value.
+       Return the hint, its acceptance/validation status, and an optional
+       independently justified relaxation upper bound; write the
+       predicate blocking the current maximal value to blocker.
        
        The result of 'maximize' is post-processed. 
        The model produced by local optimization does not necessarily satisfy
@@ -324,7 +333,7 @@ namespace opt {
        Precondition: the state of the solver is satisfiable and such that a current model can be extracted.
        
     */
-    bool opt_solver::maximize_objective(unsigned i, expr_ref& blocker) {
+    maximize_result opt_solver::maximize_objective(unsigned i, expr_ref& blocker, bool dual_bounds, bool probe_bound) {
         smt::theory_var v = m_objective_vars[i];
         m_model = nullptr;
         blocker = nullptr;
@@ -334,9 +343,11 @@ namespace opt {
         // Generally, the hint is not necessarily valid and has to be checked
         // relative to other theories.
         // 
-        inf_eps val = get_optimizer().maximize(v, blocker);
-        m_last_hint = val;
-        m_last_hint_status = l_undef;
+        std::optional<smt::theory_opt::upper_bound> upper;
+        inf_eps val = dual_bounds ? get_optimizer().maximize_with_bound(v, blocker, upper) : get_optimizer().maximize(v, blocker);
+        maximize_result result{false, val, l_undef, {}};
+        if (upper && upper->is_global)
+            result.upper_bound = upper->value;
         m_context.get_model(m_model);
         inf_eps val2;
         TRACE(opt, tout << val << " " << blocker << "\n";
@@ -365,7 +376,8 @@ namespace opt {
             // the previous behavior of adopting the (possibly infinite) hint.
             if (val > m_objective_values[i])
                 m_objective_values[i] = val;
-            return true;
+            result.bound_valid = true;
+            return result;
         }
 
         //
@@ -380,21 +392,50 @@ namespace opt {
                 m_objective_values[i] = inf_eps(r);
         };
 
-        update_objective();
+        if (m.limit().is_canceled()) {
+            set_reason_unknown(m.limit().get_cancel_msg());
+            return result;
+        }
+        try {
+            update_objective();
+        }
+        catch (z3_exception const& ex) {
+            // A later arithmetic maximization may consume the remaining
+            // budget; retain the previous witness instead of evaluating it.
+            if (!m.limit().is_canceled() ||
+                (std::strcmp(ex.what(), Z3_CANCELED_MSG) != 0 && std::strcmp(ex.what(), Z3_MAX_RESOURCE_MSG) != 0))
+                throw;
+            set_reason_unknown(m.limit().get_cancel_msg());
+            return result;
+        }
+        if (m.limit().is_canceled()) {
+            set_reason_unknown(m.limit().get_cancel_msg());
+            return result;
+        }
                         
 
         // 
         // check that "val" obtained from optimization hint is a valid bound.
         // 
         auto check_bound = [&]() {
+            if (m.limit().is_canceled())
+                return false;
             lbool r = bound_value(i, val);
             if (r == l_true) 
                 r = m_context.check(0, nullptr);
-            m_last_hint_status = r;
+            result.hint_status = r;
             return r == l_true;
         };
 
-        if (!val.is_finite()) {
+        if (probe_bound && val.is_finite() && upper && !upper->is_global && m_dual_bound_rlimit) {
+            // A strict query can close all other branches without solving the
+            // harder attainability query at the relaxation endpoint itself.
+            if (check_upper_bound(i, upper->value) == l_false)
+                result.upper_bound = upper->value;
+            if (!m.inc() || !check_bound())
+                return result;
+        }
+        else if (!val.is_finite()) {
             // skip model updates
         }
         else if (m_context.get_context().update_model(true)) {
@@ -402,16 +443,16 @@ namespace opt {
             m_model = nullptr;
             m_context.get_model(m_model);
             if (!m_model)
-                return false;
+                return result;
             else if (val == current_objective_value(i))
                 m_objective_models.set(i, m_model.get());
             else if (!check_bound())
-                return false;
+                return result;
         }
         else if (!check_bound())
-            return false;
+            return result;
         m_objective_values[i] = val;
-        m_last_hint_status = l_true;
+        result.hint_status = l_true;
         TRACE(opt, { 
                 tout << "objective:     " << mk_pp(m_objective_terms.get(i), m) << "\n";
                 tout << "maximal value: " << val << "\n"; 
@@ -419,11 +460,59 @@ namespace opt {
                 if (m_objective_models[i]) model_smt2_pp(tout << "update model:\n", m, *m_objective_models[i], 0); 
                 if (m_model) model_smt2_pp(tout << "current model:\n", m, *m_model, 0);
             });
-        return true;
+        result.bound_valid = true;
+        return result;
+    }
+
+    lbool opt_solver::check_upper_bound(unsigned i, rational const& value) {
+        if (!m.inc())
+            return l_undef;
+        model_ref baseline = m_model;
+        bool external_cancel = false;
+        on_scope_exit restore([&] {
+            m_model = baseline;
+            if (external_cancel)
+                m.limit().cancel();
+        });
+        try {
+            push_core();
+        }
+        catch (default_exception const& ex) {
+            // push() can exhaust the enclosing budget before creating a scope.
+            if (!m.limit().is_canceled() || std::strcmp(ex.what(), "push canceled") != 0)
+                throw;
+            set_reason_unknown(m.limit().get_cancel_msg());
+            return l_undef;
+        }
+        on_scope_exit pop([&] { pop_core(1); });
+        scoped_rlimit budget(m.limit(), m_dual_bound_rlimit);
+        on_scope_exit remember_cancel([&] {
+            external_cancel = m.limit().get_cancel_msg() == Z3_CANCELED_MSG;
+        });
+        ++m_dual_bound_checks;
+        lbool r = l_undef;
+        try {
+            // Do not carry check-sat assumptions into this global query.
+            assert_expr(mk_ge(i, inf_eps(rational(0), inf_rational(value, rational(1)))));
+            r = m_context.check(0, nullptr);
+        }
+        catch (z3_exception const& ex) {
+            // Nonlinear arithmetic can throw on resource exhaustion. Inspect
+            // the limit before popping our budget clears its canceled state.
+            if (!m.limit().is_canceled() ||
+                (std::strcmp(ex.what(), Z3_CANCELED_MSG) != 0 && std::strcmp(ex.what(), Z3_MAX_RESOURCE_MSG) != 0))
+                throw;
+            set_reason_unknown(m.limit().get_cancel_msg());
+        }
+        if (r == l_false)
+            ++m_dual_bound_refutations;
+        IF_VERBOSE(2, verbose_stream() << "(optsmt dual bound check " << value << " " << r << ")\n");
+        return r;
     }
 
     lbool opt_solver::bound_value(unsigned i, inf_eps& val) {
         push_core();
+        on_scope_exit pop([&] { pop_core(1); });
         expr_ref ge = mk_ge(i, val);
         assert_expr(ge);
         lbool is_sat = m_context.check(0, nullptr);
@@ -432,7 +521,6 @@ namespace opt {
             m_context.get_model(m_model);
             m_objective_models.set(i, m_model.get());
         }
-        pop_core(1);
         return is_sat;
     }
 
