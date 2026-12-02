@@ -73,6 +73,7 @@
     X(params) \
     X(tactic_unused_params) \
     X(qfbv_default_params) \
+    X(tactic_scope) \
     X(timeout) \
     X(proof_checker) \
     X(proof_replay) \
@@ -172,6 +173,7 @@
     X(nlsat) \
     X(opt_bounds) \
     X(opt_nlsat) \
+    X(opt_parse) \
     X(opt_pareto) \
     X(opt_quantifiers) \
     X(opt_value) \
